@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blockchain E-Voting DApp</title>
+    <!-- Tailwind CSS CDN for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Web3.js CDN to interact with Ethereum/Metamask -->
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+        }
+
+        .card {
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="app" class="w-full max-w-2xl bg-white p-8 rounded-xl card transition-all duration-300">
+        <h1 class="text-3xl font-bold text-center text-indigo-700 mb-6 border-b pb-2">Decentralized E-Voting System</h1>
+
+        <div id="status" class="bg-blue-100 border border-blue-400 text-blue-700 px-4 py-3 rounded mb-4 text-center">
+            <span id="account-status">Please connect your Metamask wallet.</span>
+        </div>
+
+        <!-- Connection Button -->
+        <button id="connect-button"
+            class="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 shadow-md">
+            Connect Wallet
+        </button>
+
+        <div id="voting-area" class="mt-8 hidden">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Candidates</h2>
+
+            <div id="candidates-list" class="space-y-4">
+                <!-- Candidates will be loaded here by JavaScript -->
+                <p class="text-center text-gray-500">Loading candidates...</p>
+            </div>
+
+            <div id="vote-message" class="mt-6 p-3 bg-yellow-100 text-yellow-800 rounded hidden"></div>
+        </div>
+
+        <div id="results-area" class="mt-8 p-6 bg-gray-100 rounded-lg hidden">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Current Results</h2>
+            <div id="results-content" class="text-lg space-y-2">
+                <!-- Results will be loaded here -->
+            </div>
+            <button onclick="refreshResults()"
+                class="mt-4 text-sm bg-indigo-500 hover:bg-indigo-600 text-white py-2 px-4 rounded-lg">Refresh
+                Results</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURATION: IMPORTANT! UPDATE THE CONTRACT_ADDRESS IF YOU RE-MIGRATE ---
+
+        // ABI (Application Binary Interface) of the Voting contract
+        const CONTRACT_ABI = [
+            {
+                "inputs": [
+                    {
+                        "internalType": "string[]",
+                        "name": "_candidateNames",
+                        "type": "string[]"
+                    }
+                ],
+                "stateMutability": "nonpayable",
+                "type": "constructor"
+            },
+            {
+                "anonymous": false,
+                "inputs": [
+                    {
+                        "indexed": true,
+                        "internalType": "uint256",
+                        "name": "candidateId",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "VotedEvent",
+                "type": "event"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "candidates",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "id",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "string",
+                        "name": "name",
+                        "type": "string"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "voteCount",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function",
+                "constant": true
+            },
+            {
+                "inputs": [],
+                "name": "candidatesCount",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function",
+                "constant": true
+            },
+            {
+                "inputs": [],
+                "name": "chairperson",
+                "outputs": [
+                    {
+                        "internalType": "address",
+                        "name": "",
+                        "type": "address"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function",
+                "constant": true
+            },
+            {
+                "inputs": [],
+                "name": "getCandidatesCount",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function",
+                "constant": true
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_candidateId",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "vote",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "address",
+                        "name": "",
+                        "type": "address"
+                    }
+                ],
+                "name": "voters",
+                "outputs": [
+                    {
+                        "internalType": "bool",
+                        "name": "",
+                        "type": "bool"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function",
+                "constant": true
+            }
+        ];
+
+        // Contract Address: UPDATED with the new deployment address from the truffle migrate output.
+        const CONTRACT_ADDRESS = '0xa34443627F9E439e06874473d4711474d280e58a';
+
+        // --- 2. GLOBAL VARIABLES ---
+        let web3;
+        let contractInstance;
+        let currentAccount = null;
+
+        // --- 3. DOM ELEMENTS ---
+        const connectButton = document.getElementById('connect-button');
+        const accountStatus = document.getElementById('account-status');
+        const votingArea = document.getElementById('voting-area');
+        const candidatesList = document.getElementById('candidates-list');
+        const resultsArea = document.getElementById('results-area');
+        const resultsContent = document.getElementById('results-content');
+        const voteMessage = document.getElementById('vote-message');
+
+        // --- 4. UTILITY FUNCTIONS ---
+
+        function getAbi() {
+            return CONTRACT_ABI;
+        }
+
+        // --- 5. CORE LOGIC ---
+
+        /**
+         * Connects to Metamask and sets up Web3.js
+         */
+        async function connectWallet() {
+            if (typeof window.ethereum !== 'undefined') {
+                try {
+                    // Request account access
+                    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+
+                    web3 = new Web3(window.ethereum);
+                    currentAccount = accounts[0];
+
+                    // Check if Ganache is the connected network 
+                    const expectedChainId = 1337; // Based on your successful migration output
+                    const chainId = await web3.eth.getChainId();
+
+                    if (chainId != expectedChainId) {
+                        accountStatus.textContent = `Connected, but please switch Metamask to your Ganache network! Expected Chain ID: ${expectedChainId}`;
+                        accountStatus.className = 'bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 text-center';
+                    } else {
+                        accountStatus.textContent = `Connected! Account: ${currentAccount.substring(0, 6)}...${currentAccount.substring(currentAccount.length - 4)}`;
+                        accountStatus.className = 'bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4 text-center';
+                        connectButton.classList.add('hidden');
+                        votingArea.classList.remove('hidden');
+                        resultsArea.classList.remove('hidden');
+
+                        initializeContract();
+                    }
+
+                    // Listen for account changes
+                    window.ethereum.on('accountsChanged', (newAccounts) => {
+                        window.location.reload();
+                    });
+
+                } catch (error) {
+                    if (error.code === 4001) {
+                        accountStatus.textContent = 'Wallet connection rejected by user.';
+                    } else {
+                        accountStatus.textContent = 'Error connecting to wallet.';
+                        console.error(error);
+                    }
+                }
+            } else {
+                accountStatus.textContent = 'Metamask is not installed. Please install it to use this DApp.';
+                connectButton.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Initializes the smart contract instance.
+         */
+        function initializeContract() {
+            const abi = getAbi();
+            if (!abi) return;
+
+            // Simple check to ensure the address isn't the old placeholder
+            if (!CONTRACT_ADDRESS.startsWith('0x')) {
+                accountStatus.textContent = 'CRITICAL ERROR: Please verify and update CONTRACT_ADDRESS in index.html.';
+                accountStatus.className = 'bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 text-center';
+                return;
+            }
+
+            try {
+                // Set the contract instance
+                contractInstance = new web3.eth.Contract(abi, CONTRACT_ADDRESS);
+
+                // Now that the contract is instantiated, load data
+                loadCandidates();
+                refreshResults();
+            } catch (e) {
+                console.error("Error creating contract instance or fetching initial data:", e);
+                accountStatus.textContent = 'ERROR: Cannot instantiate contract. Check console for address/ABI issues.';
+                accountStatus.className = 'bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 text-center';
+            }
+        }
+
+        /**
+         * Loads all candidates from the smart contract.
+         */
+        async function loadCandidates() {
+            if (!contractInstance) return;
+
+            try {
+                const count = await contractInstance.methods.candidatesCount().call();
+                candidatesList.innerHTML = '';
+
+                for (let i = 1; i <= count; i++) {
+                    const candidate = await contractInstance.methods.candidates(i).call();
+
+                    const candidateDiv = document.createElement('div');
+                    candidateDiv.className = 'flex justify-between items-center p-4 bg-gray-50 rounded-lg border';
+                    candidateDiv.innerHTML = `
+                        <span class="text-lg font-medium text-gray-800">${candidate.name}</span>
+                        <button 
+                            data-id="${candidate.id}" 
+                            class="vote-button bg-indigo-500 hover:bg-indigo-600 text-white font-medium py-2 px-4 rounded-lg transition duration-150"
+                        >
+                            Vote
+                        </button>
+                    `;
+                    candidatesList.appendChild(candidateDiv);
+                }
+
+                document.querySelectorAll('.vote-button').forEach(button => {
+                    button.addEventListener('click', handleVote);
+                });
+
+            } catch (e) {
+                console.error("Error loading candidates. This usually means the contract is not deployed at the specified address on the current network.", e);
+                candidatesList.innerHTML = '<p class="text-red-500">Could not load candidates. Please verify the contract address and network in Metamask.</p>';
+            }
+        }
+
+        /**
+         * Handles the click event for voting.
+         */
+        async function handleVote(event) {
+            const candidateId = event.target.getAttribute('data-id');
+            if (!currentAccount || !contractInstance) return;
+
+            voteMessage.classList.remove('hidden');
+            voteMessage.textContent = 'Waiting for Metamask confirmation...';
+            voteMessage.classList.remove('bg-red-100', 'bg-green-100', 'bg-yellow-100');
+            voteMessage.classList.add('bg-yellow-100');
+            document.querySelectorAll('.vote-button').forEach(btn => btn.disabled = true);
+
+            try {
+                await contractInstance.methods.vote(candidateId).send({ from: currentAccount });
+
+                voteMessage.textContent = `Vote successfully cast for Candidate ID ${candidateId}!`;
+                voteMessage.classList.remove('bg-yellow-100');
+                voteMessage.classList.add('bg-green-100');
+
+                refreshResults();
+
+            } catch (error) {
+                console.error("Voting failed:", error);
+
+                let msg = 'Transaction error (see console).';
+                if (error.code === 4001) {
+                    msg = 'Transaction rejected by user.';
+                } else if (error.message.includes('revert')) {
+                    msg = 'Transaction failed. Did you already vote? (Contract Revert)';
+                } else if (error.message.includes('insufficient funds')) {
+                    msg = 'Insufficient ETH for gas. Please ensure your Metamask account has a balance.';
+                }
+
+                voteMessage.textContent = msg;
+                voteMessage.classList.remove('bg-yellow-100');
+                voteMessage.classList.add('bg-red-100');
+
+            } finally {
+                document.querySelectorAll('.vote-button').forEach(btn => btn.disabled = false);
+            }
+        }
+
+        /**
+         * Fetches and displays the current vote results.
+         */
+        async function refreshResults() {
+            if (!contractInstance) return;
+
+            try {
+                const count = await contractInstance.methods.candidatesCount().call();
+                resultsContent.innerHTML = '';
+
+                const results = [];
+                for (let i = 1; i <= count; i++) {
+                    const candidate = await contractInstance.methods.candidates(i).call();
+
+                    results.push({ id: candidate.id, name: candidate.name, voteCount: parseInt(candidate.voteCount) });
+                }
+
+                results.sort((a, b) => b.voteCount - a.voteCount);
+
+                results.forEach(res => {
+                    const resultP = document.createElement('p');
+                    resultP.className = 'flex justify-between border-b pb-1 last:border-b-0';
+                    resultP.innerHTML = `
+                        <span class="text-gray-700">${res.name}</span>
+                        <span class="font-bold text-indigo-700">${res.voteCount} Votes</span>
+                    `;
+                    resultsContent.appendChild(resultP);
+                });
+
+            } catch (e) {
+                console.error("Error loading results. Check network connection and contract address.", e);
+                resultsContent.innerHTML = '<p class="text-red-500">Could not load results. Please verify the contract address and network in Metamask.</p>';
+            }
+        }
+
+        // --- 6. INITIALIZATION ---
+
+        connectButton.addEventListener('click', connectWallet);
+
+    </script>
+</body>
+
+</html>
